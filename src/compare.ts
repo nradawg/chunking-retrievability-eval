@@ -65,7 +65,7 @@ export interface LeakageReport {
   readonly reasons: readonly string[];
 }
 
-export type ComparisonMetric = 'meanCoverage' | 'thresholdRate' | 'wholeSpanRate';
+export type ComparisonMetric = 'meanCoverage' | 'thresholdRate' | 'wholeSpanRate' | 'meanIouChars';
 
 export interface CompareOptions {
   readonly cutoff: Cutoff;
@@ -122,6 +122,7 @@ const DEFAULT_MAX_DELIVERED_CHAR_RATIO = 1.25;
 function scoreOf(summary: EvaluationSummary, metric: ComparisonMetric): number {
   if (metric === 'thresholdRate') return summary.thresholdRate;
   if (metric === 'wholeSpanRate') return summary.wholeSpanRate;
+  if (metric === 'meanIouChars') return summary.meanIouChars;
   return summary.meanCoverage;
 }
 
@@ -244,14 +245,20 @@ function validateCompareOptions(options: CompareOptions): void {
     );
   }
 
-  const metrics: readonly ComparisonMetric[] = ['meanCoverage', 'thresholdRate', 'wholeSpanRate'];
+  const metrics: readonly ComparisonMetric[] = [
+    'meanCoverage',
+    'thresholdRate',
+    'wholeSpanRate',
+    'meanIouChars',
+  ];
   if (!metrics.includes(options.metric)) {
     throw new ChunkingEvalError(
       'compare_bad_metric',
-      `metric is "${String(options.metric)}", which is not "meanCoverage", "thresholdRate", or ` +
-        '"wholeSpanRate". These three rank chunkings differently on the same run: mean coverage rewards ' +
-        'partial delivery, threshold rate counts queries that cleared your bar, and whole span rate ' +
-        'counts spans that arrived complete and unbroken. Pick the one that matches what your reader needs.',
+      `metric is "${String(options.metric)}", which is not "meanCoverage", "thresholdRate", ` +
+        '"wholeSpanRate", or "meanIouChars". These rank chunkings differently on the same run: mean ' +
+        'coverage rewards partial delivery, threshold rate counts queries that cleared your bar, whole ' +
+        'span rate counts spans that arrived complete and unbroken, and mean IoU also charges for ' +
+        'delivered text that was not gold. Pick the one that matches what your reader needs.',
     );
   }
 

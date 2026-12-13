@@ -77,6 +77,88 @@ This is why a chunking has to declare `overlap: 'none' | 'allowed'`, and why a c
 
 The same asymmetry is what stops a degenerate chunker from winning. One chunk per document scores 1.0 coverage on everything. It also reports `meanPrecisionChars` of 0.04 on the example above, and it exhausts any realistic budget after one document.
 
+## Bring your own chunker and retriever
+
+`evaluate` and `compareChunkings` score ranges and ranked ids, and building those by hand is where a comparison goes quietly wrong. Change the chunk size and the index, the ranking, and every id change with it, so each chunker needs its own run. `evaluateChunkers` does that loop: every chunker splits the same text, the retriever indexes that chunker's chunks and answers the same queries, and the result goes through `compareChunkings` with every refusal intact.
+
+```ts
+import { evaluateChunkers, lexicalRetriever } from 'chunking-retrievability-eval';
+
+const { comparison } = await evaluateChunkers(
+  {
+    documents: [{ id: 'handbook', text: handbook }],
+    queries: [
+      {
+        queryId: 'refunds',
+        query: 'how many days until refunds are issued',
+        spans: [{ docId: 'handbook', text: 'within 14 days of a return request' }],
+      },
+    ],
+    chunkers: [
+      { id: 'sentences', overlap: 'none', split: (text) => mySentenceSplitter(text) },
+      { id: 'fixed-70', overlap: 'none', split: (text) => text.match(/[\s\S]{1,70}/g) ?? [] },
+    ],
+    retriever: lexicalRetriever(),
+  },
+  {
+    cutoff: { type: 'charBudget', budget: 70, onOverflow: 'stop' },
+    spanAggregation: 'micro',
+    coverageThreshold: 1,
+    metric: 'meanCoverage',
+    minMargin: 0.05,
+  },
+);
+```
+
+Everything is a plain function.
+
+- A chunker's `split` returns `{ start, end }` ranges, or strings. Most splitters only return text, so strings are located in the document in order. A piece that is not in the document verbatim is refused with `harness_chunk_not_found` rather than given a guessed range: a splitter that collapsed whitespace or prepended a header is delivering text the gold offsets do not describe.
+- A retriever is `(chunks, chunkerId) => search`, where `search(query, queryId)` returns chunk ids best first. Either may be async. It is called once per chunker, so embeddings are computed once per chunking and not once per query. Each chunk arrives as `{ id, docId, start, end, text }`.
+- Gold spans are offsets, or `{ docId, text }` quotes. A quote has to occur exactly once in the document. Zero occurrences and two occurrences are both refused, because neither says which characters are the evidence.
+
+`lexicalRetriever()` is a dependency free BM25 so the comparison runs before an embedding model is wired in. It is a baseline for checking the harness and the gold set, not the retriever to draw conclusions from.
+
+`buildCandidates` is the same thing without the scoring. It returns `{ corpus, gold, candidates }` as plain data, which is exactly the input of `compareChunkings`, so the runs can be written to JSON once and scored again under another cutoff without repeating the retrieval.
+
+`examples/compare-chunkers.mjs` is the snippet above, complete and runnable:
+
+```bash
+npm run build && node examples/compare-chunkers.mjs
+```
+
+```
+verdict: ranked
+chunker      coverage  iou    precision  wholeSpans  chars
+sentences    1.000     0.543  0.543      1.000       53
+fixed-70     0.688     0.269  0.271      0.667       70
+```
+
+## Scoring recorded runs in CI
+
+Retrieval is the slow step and usually the one that needs credentials. Scoring needs neither. Record the runs once, keep the JSON, and gate on the score:
+
+```ts
+import { writeFileSync } from 'node:fs';
+import { buildCandidates } from 'chunking-retrievability-eval';
+
+const recorded = await buildCandidates({ documents, queries, chunkers, retriever });
+writeFileSync('runs.json', JSON.stringify({ ...recorded, options }));
+```
+
+```bash
+npx chunking-retrievability-eval runs.json   # or pipe the JSON to stdin
+```
+
+The output is one JSON document with `verdict`, `ranking`, `refusal`, and for each chunker its `score`, `summary`, and `leakage` report. Add `"detail": true` to the input for the per query results.
+
+The exit code is 0 when the comparison ranked, 2 when it refused to rank, and 1 when the input could not be scored. Refused and broken are kept apart on purpose: a refusal is a finding about the comparison, and a gate that reads it as a crash will be retried until it goes away. `compareJson(text)` is the same thing as a pure function, returning `{ exitCode, output }`.
+
+## Intersection over union
+
+Coverage is a recall. It cannot see padding, and `meanPrecisionChars` cannot see what was missed. `iouChars` on each query and `meanIouChars` on the summary put both in one number: covered gold characters over `deliveredChars + goldChars - covered`. It falls when gold text is missed and it falls when the delivery is padded, so retrieving more cannot raise it.
+
+The delivery side is charged at raw chunk lengths, the same way the budget is, so text delivered twice by overlapping chunks is paid for twice here as well. Pass `metric: 'meanIouChars'` to rank on it. It separates chunkers that tie at full coverage, which is the common case once the budget is generous.
+
 ## Annotation leakage
 
 The subtler failure is in the gold set rather than in the metric.
@@ -119,13 +201,15 @@ Beyond those, the module refuses input whose score would be misleading rather th
 
 **`deliveredChars` is characters, not tokens.** Character budgets are comparable across chunkings, which is the property that matters here, but they are only a proxy for what a tokenizer will charge. If you need a token budget, convert the budget yourself using your tokenizer's characters per token on your corpus, and be aware the ratio moves with language and with markup density.
 
-**Runs are treated as fixed.** Changing the chunk size changes the embeddings, the index, and therefore the ranking, and this module scores whatever ranking you hand it. It measures whether a chunking keeps answers retrievable given a run, not how the chunking changed the retriever.
+**`evaluate` and `compareChunkings` treat runs as fixed.** Changing the chunk size changes the embeddings, the index, and therefore the ranking, and those two functions score whatever ranking you hand them. `evaluateChunkers` re-runs your retriever per chunker for that reason. What it measures is then the chunker and the retriever together, and a different retriever can reverse the ranking.
+
+**String chunks are located by search.** With `overlap: 'allowed'` and highly repetitive text, a string piece can match earlier than the position the splitter cut it from. Return `{ start, end }` ranges when the splitter knows them.
 
 ## Test
 
 ```bash
 npm install
-npm test   # 116 tests: span algebra, straddled answers, budgets, leakage, refusals
+npm test   # 147 tests: span algebra, straddled answers, budgets, leakage, refusals, harness, JSON
 ```
 
 ## License

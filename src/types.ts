@@ -177,6 +177,14 @@ export interface QueryResult {
   readonly duplicateChars: number;
   /** Covered gold characters over delivered characters. Signal density of the delivery. */
   readonly precisionChars: number;
+  /**
+   * Covered gold characters over the characters in either the gold or the
+   * delivery: covered / (deliveredChars + goldChars - covered). One number that
+   * falls when gold text is missed and also when the delivery is padded, so a
+   * chunker cannot raise it by retrieving more. The delivery side is charged on
+   * raw chunk lengths, like the budget, so overlap is paid for here as well.
+   */
+  readonly iouChars: number;
 }
 
 export interface EvaluationSummary {
@@ -190,6 +198,8 @@ export interface EvaluationSummary {
   readonly meanDeliveredChars: number;
   readonly meanDuplicateChars: number;
   readonly meanPrecisionChars: number;
+  /** Mean of the per query intersection over union. Penalizes missed gold and padded deliveries together. */
+  readonly meanIouChars: number;
   /** Fraction of gold spans with at least one character no chunk contains. */
   readonly unreachableSpanRate: number;
   /** Mean coverage with the cutoff removed. The gap to meanCoverage is what a deeper cutoff could buy. */
