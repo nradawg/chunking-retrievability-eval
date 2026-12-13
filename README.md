@@ -133,6 +133,26 @@ sentences    1.000     0.543  0.543      1.000       53
 fixed-70     0.688     0.269  0.271      0.667       70
 ```
 
+## Scoring recorded runs in CI
+
+Retrieval is the slow step and usually the one that needs credentials. Scoring needs neither. Record the runs once, keep the JSON, and gate on the score:
+
+```ts
+import { writeFileSync } from 'node:fs';
+import { buildCandidates } from 'chunking-retrievability-eval';
+
+const recorded = await buildCandidates({ documents, queries, chunkers, retriever });
+writeFileSync('runs.json', JSON.stringify({ ...recorded, options }));
+```
+
+```bash
+npx chunking-retrievability-eval runs.json   # or pipe the JSON to stdin
+```
+
+The output is one JSON document with `verdict`, `ranking`, `refusal`, and for each chunker its `score`, `summary`, and `leakage` report. Add `"detail": true` to the input for the per query results.
+
+The exit code is 0 when the comparison ranked, 2 when it refused to rank, and 1 when the input could not be scored. Refused and broken are kept apart on purpose: a refusal is a finding about the comparison, and a gate that reads it as a crash will be retried until it goes away. `compareJson(text)` is the same thing as a pure function, returning `{ exitCode, output }`.
+
 ## Intersection over union
 
 Coverage is a recall. It cannot see padding, and `meanPrecisionChars` cannot see what was missed. `iouChars` on each query and `meanIouChars` on the summary put both in one number: covered gold characters over `deliveredChars + goldChars - covered`. It falls when gold text is missed and it falls when the delivery is padded, so retrieving more cannot raise it.
@@ -189,7 +209,7 @@ Beyond those, the module refuses input whose score would be misleading rather th
 
 ```bash
 npm install
-npm test   # 141 tests: span algebra, straddled answers, budgets, leakage, refusals, harness
+npm test   # 147 tests: span algebra, straddled answers, budgets, leakage, refusals, harness, JSON
 ```
 
 ## License

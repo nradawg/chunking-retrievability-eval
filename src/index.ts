@@ -61,6 +61,8 @@ export {
   type SourceDocument,
 } from './harness.js';
 
+export { compareJson, type JsonOutcome } from './json.js';
+
 /**
  * The interval algebra is exported because every metric here is a measure on a
  * set of characters, and callers who need a metric this module does not ship

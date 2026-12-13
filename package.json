@@ -11,7 +11,8 @@
       "default": "./dist/index.js"
     }
   },
-  "files": ["dist", "README.md", "LICENSE"],
+  "bin": { "chunking-retrievability-eval": "./bin/chunking-retrievability-eval.mjs" },
+  "files": ["dist", "bin", "README.md", "LICENSE"],
   "scripts": { "build": "tsc", "prepack": "npm run build", "test": "vitest run" },
   "keywords": ["rag", "chunking", "retrieval", "evaluation", "spans", "recall"],
   "author": "Nick Raddon",

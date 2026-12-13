@@ -3,6 +3,7 @@ import {
   ChunkingEvalError,
   buildCandidates,
   compareChunkings,
+  compareJson,
   evaluate,
   evaluateChunkers,
   lexicalRetriever,
@@ -396,5 +397,62 @@ describe('intersection over union', () => {
     expect(comparison.ranking).toEqual(['tight', 'loose']);
     expect(comparison.entries[0]?.score).toBeCloseTo(0.4, 10);
     expect(comparison.entries[1]?.score).toBeCloseTo(0.1, 10);
+  });
+});
+
+describe('compareJson', () => {
+  async function recorded(extra: Record<string, unknown> = {}): Promise<string> {
+    return JSON.stringify({ ...(await buildCandidates(input)), options: budgeted, ...extra });
+  }
+
+  it('scores a recorded comparison and exits 0 when it ranked', async () => {
+    const outcome = compareJson(await recorded());
+    expect(outcome.exitCode).toBe(0);
+    const output = JSON.parse(outcome.output);
+    expect(output.verdict).toBe('ranked');
+    expect(output.ranking).toEqual(['sentences', 'fixed-70']);
+    expect(output.entries[0].summary.meanCoverage).toBe(1);
+    expect(output.entries[0].results).toBeUndefined();
+  });
+
+  it('includes per query results only when detail is asked for', async () => {
+    const output = JSON.parse(compareJson(await recorded({ detail: true })).output);
+    expect(output.entries[0].results.map((result: { queryId: string }) => result.queryId)).toEqual([
+      'refunds',
+      'passwords',
+      'lockout',
+    ]);
+  });
+
+  it('exits 2, not 1, when the comparison refused to rank', async () => {
+    const outcome = compareJson(await recorded({ options: { ...budgeted, minMargin: 0.9 } }));
+    expect(outcome.exitCode).toBe(2);
+    const output = JSON.parse(outcome.output);
+    expect(output.verdict).toBe('refused');
+    expect(output.ranking).toBeNull();
+    expect(output.refusal.code).toBe('margin_too_small');
+    expect(output.entries).toHaveLength(2);
+  });
+
+  it('exits 1 with the refusal code when the input cannot be scored', async () => {
+    const outcome = compareJson(await recorded({ options: { ...budgeted, coverageThreshold: 0 } }));
+    expect(outcome.exitCode).toBe(1);
+    expect(JSON.parse(outcome.output).error.code).toBe('options_bad_threshold');
+  });
+
+  it('exits 1 on text that is not JSON, not an object, or missing a field', async () => {
+    expect(JSON.parse(compareJson('{nope').output).error.code).toBe('json_invalid');
+    expect(JSON.parse(compareJson('[1]').output).error.code).toBe('json_not_an_object');
+    const built = await buildCandidates(input);
+    const missing = compareJson(JSON.stringify({ ...built }));
+    expect(missing.exitCode).toBe(1);
+    expect(JSON.parse(missing.output).error.code).toBe('json_missing_field');
+    expect(JSON.parse(missing.output).error.message).toContain('"options"');
+  });
+
+  it('exits 1 instead of throwing on fields of the wrong shape', async () => {
+    const outcome = compareJson(await recorded({ candidates: [{}, {}] }));
+    expect(outcome.exitCode).toBe(1);
+    expect(JSON.parse(outcome.output).error.code).toBe('json_bad_shape');
   });
 });
