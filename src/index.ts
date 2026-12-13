@@ -45,6 +45,22 @@ export {
   type LeakageReport,
 } from './compare.js';
 
+export {
+  buildCandidates,
+  evaluateChunkers,
+  lexicalRetriever,
+  type ChunkOutput,
+  type ChunkerSpec,
+  type GoldQuote,
+  type HarnessInput,
+  type HarnessResult,
+  type IndexableChunk,
+  type LabeledQuery,
+  type Retriever,
+  type Search,
+  type SourceDocument,
+} from './harness.js';
+
 /**
  * The interval algebra is exported because every metric here is a measure on a
  * set of characters, and callers who need a metric this module does not ship

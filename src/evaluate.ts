@@ -272,7 +272,15 @@ function evaluateQuery(
   // Gold spans within a query are validated to be non overlapping, so summing
   // their covered characters cannot double count.
   let coveredGoldChars = 0;
-  for (const span of spans) coveredGoldChars += span.coveredChars;
+  let goldChars = 0;
+  for (const span of spans) {
+    coveredGoldChars += span.coveredChars;
+    goldChars += span.goldChars;
+  }
+  // Union of gold and delivery, with the delivery charged at what the prompt
+  // paid for it. Gold spans are never empty, so this is only zero when there
+  // are no spans at all.
+  const unionChars = deliveredChars + goldChars - coveredGoldChars;
 
   return {
     queryId: item.queryId,
@@ -287,6 +295,7 @@ function evaluateQuery(
     // An empty delivery carries no signal, so its density is zero. Reporting
     // NaN here would poison every mean that reads it.
     precisionChars: deliveredChars === 0 ? 0 : coveredGoldChars / deliveredChars,
+    iouChars: unionChars === 0 ? 0 : coveredGoldChars / unionChars,
   };
 }
 
@@ -313,6 +322,7 @@ function summarize(chunkingId: string, results: readonly QueryResult[]): Evaluat
     meanDeliveredChars: mean(results.map((result) => result.deliveredChars)),
     meanDuplicateChars: mean(results.map((result) => result.duplicateChars)),
     meanPrecisionChars: mean(results.map((result) => result.precisionChars)),
+    meanIouChars: mean(results.map((result) => result.iouChars)),
     unreachableSpanRate:
       allSpans.length === 0
         ? 0
